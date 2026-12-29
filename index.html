@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blossom heart</title>
+<meta name="claude:search" content="A looping 3D animation: a glowing heart made of thousands of pink and gold cherry blossoms beats, bursts into a spiral galaxy of flowers, then gathers again, while poetic Python-style code scrolls beside it. Drag to turn it, tap to make it beat. Creative coding, generative art, WebGL.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#021013;overflow:hidden;color-scheme:dark}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#code{position:fixed;left:0;right:0;bottom:0;height:33%;overflow:hidden;pointer-events:none;
+  -webkit-mask-image:linear-gradient(transparent,#000 22%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 70%,transparent)}
+#shade{position:fixed;left:0;right:0;bottom:0;height:42%;background:linear-gradient(transparent,#021013e0 35%,#021013);pointer-events:none}
+#roll{position:absolute;left:0;right:0;top:0;padding:0 5vw;font:500 clamp(11px,2.75vw,17px)/1.75 "JetBrains Mono",ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace;color:#dfeeea;will-change:transform}
+#roll div{white-space:pre;height:1.75em}
+#roll i{font-style:normal;display:inline-block;width:2.4em;color:#3f6664}
+.k{color:#ff86ab}.n{color:#ffc766}.c{color:#6f9a96}.p{color:#ffd9a0}
+#name{position:fixed;right:5vw;top:5vh;font:600 clamp(14px,3.4vw,20px)/1.2 system-ui,sans-serif;color:#fff;opacity:.85;pointer-events:none}
+#err{position:fixed;inset:0;display:none;place-items:center;color:#dfeeea;font:16px system-ui;padding:24px;text-align:center}
+@media(min-aspect-ratio:1/1){#shade{left:50%;top:0;height:100%;background:linear-gradient(90deg,transparent,#021013d0 30%,#021013)}#code{left:58%;top:0;height:100%}#roll{padding:0 24px;font-size:clamp(11px,1.15vw,16px)}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A heart made of cherry blossoms, beating"></canvas>
+<div id="shade"></div>
+<div id="code" aria-hidden="true"><div id="roll"></div></div>
+<div id="name"></div>
+<div id="err">This animation needs WebGL 2, which this browser does not offer.</div>
+<script>
+{
+/* ============ CHANGE THESE ============ */
+const CONFIG = {
+  name: "",                 // your page name, e.g. "@my.page"
+  loop: 14,                 // seconds per loop (whole number keeps the beat seamless)
+  flowers: 2600,            // fewer = faster on old phones
+  rose:  [1.00, 0.26, 0.48],// main petal colour (r, g, b from 0 to 1)
+  blush: [1.00, 0.66, 0.74],// second petal colour
+  gold:  [1.00, 0.70, 0.26] // hearts of the flowers
+};
+const POEM = `# ---- plant one flower for every day
+def garden(days):
+    for day in range(days):
+        yield blossom(day, color=ROSE)
+
+# ---- teach them the shape of a heart
+def gather(flowers):
+    for f in flowers:
+        f.home = heart(f.angle)
+        f.face(outward)
+
+# ---- two beats, then quiet
+def beat(t):
+    return pulse(t) + 0.6 * pulse(t - 0.24)
+
+# ---- too full to hold it in
+def overflow(flowers):
+    sky = galaxy(arms=3)
+    for f in flowers:
+        f.drift(to=sky)
+
+# even scattered across the sky
+# every petal knows the way back.
+
+while spring:
+    gather(garden(2600))
+    beat(now)
+    overflow(garden(2600))
+`;
+/* ====================================== */
+
+const $ = i => document.getElementById(i), T = CONFIG.loop;
+$("name").textContent = CONFIG.name;
+
+/* ---------- code panel ---------- */
+const lines = POEM.split("\n");
+const paint = s => {
+  s = s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+  if (/^\s*# ----/.test(s)) return `<span class=c>${s}</span>`;
+  if (/^\s*#/.test(s)) return `<span class=p>${s}</span>`;
+  return s.replace(/\b(def|for|in|while|return|yield)\b|\b(\d+\.?\d*|ROSE)\b/g,(m,k)=>`<span class=${k?"k":"n"}>${m}</span>`);
+};
+const block = lines.map((l,i)=>`<div><i>${i+1}</i>${paint(l)}</div>`).join("");
+$("roll").innerHTML = block + block + block;
+
+/* ---------- helpers ---------- */
+let sd = 7; const rnd = () => { sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd>>>15, 1|sd); t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return ((t ^ t>>>14)>>>0)/4294967296; };
+const smooth = (a,b,x) => { x = Math.min(1,Math.max(0,(x-a)/(b-a))); return x*x*x*(x*(x*6-15)+10); };
+const cv = $("c"), gl = cv.getContext("webgl2",{antialias:false,alpha:false,preserveDrawingBuffer:true});
+if (!gl) $("err").style.display = "grid"; else start();
+
+function start(){
+const prog = (v,f) => {
+  const p = gl.createProgram();
+  for (const [k,s] of [[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]) {
+    const o = gl.createShader(k); gl.shaderSource(o,"#version 300 es\nprecision highp float;\n"+s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o));
+    gl.attachShader(p,o);
+  }
+  gl.linkProgram(p); if (!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+  const u = {}; for (let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name;u[n]=gl.getUniformLocation(p,n);}
+  return {p,u};
+};
+const attr = (loc,data,size,div) => {
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0); gl.vertexAttribDivisor(loc,div);
+};
+
+/* ---------- one blossom: five notched, cupped petals ---------- */
+const mesh = [], nor = [], along = [], idx = [], NU = 4, NV = 6;
+const petal = (k,u,v) => {
+  const w = .5*Math.pow(Math.sin(Math.PI*(.05+.79*Math.pow(v,1.15))),.75);
+  const r = .06 + v*(1 - .16*Math.exp(-u*u*14)*v*v), x = u*w, a = k*Math.PI*.4;
+  const y = .3*v*v + .16*u*u*v - .05*Math.sin(v*9) * Math.abs(u) + k*.006;
+  return [x*Math.cos(a)-r*Math.sin(a), y, x*Math.sin(a)+r*Math.cos(a)];
+};
+for (let k=0;k<5;k++) { const b = mesh.length/3;
+  for (let j=0;j<=NV;j++) for (let i=0;i<=NU;i++) {
+    const u = i/NU*2-1, v = j/NV, e = .01, P = petal(k,u,v), A = petal(k,u+e,v), B = petal(k,u,v+e);
+    const a = A.map((q,n)=>q-P[n]), c = B.map((q,n)=>q-P[n]);
+    let n = [c[1]*a[2]-c[2]*a[1], c[2]*a[0]-c[0]*a[2], c[0]*a[1]-c[1]*a[0]]; const l = Math.hypot(...n)||1;
+    if (n[1]<0) n = n.map(q=>-q);
+    mesh.push(...P); nor.push(...n.map(q=>q/l)); along.push(u,v);
+    if (i<NU&&j<NV) { const o=b+j*(NU+1)+i; idx.push(o,o+1,o+NU+1,o+1,o+NU+2,o+NU+1); }
+  }}
+
+/* ---------- where every blossom lives ---------- */
+const F = (x,y,z) => { const a = x*x+2.25*z*z+y*y-1; return a*a*a - x*x*y*y*y - .1125*z*z*y*y*y; };
+const N = CONFIG.flowers, home = [], face = [], sky = [], seed = [];
+for (let i=0;i<N;i++) {
+  const y = 1-2*(i+.5)/N, r = Math.sqrt(1-y*y), a = i*2.399963, d = [r*Math.cos(a), y, r*Math.sin(a)];
+  let s = 1.7; while (s>.05 && F(d[0]*s,d[1]*s,d[2]*s)>0) s -= .004;
+  const p = d.map(q=>q*s), e = .002, f0 = F(...p);
+  let n = [F(p[0]+e,p[1],p[2])-f0, F(p[0],p[1]+e,p[2])-f0, F(p[0],p[1],p[2]+e)-f0]; let l = Math.hypot(...n);
+  n = l>1e-12 ? n.map(q=>q/l) : d;
+  home.push(...p); face.push(...n);
+  const R = .08+1.95*Math.pow(rnd(),.72), arm = (i%3)*2.0944 - R*2.1 + (rnd()+rnd()-1)*(i%9?.5:2.2);
+  sky.push(R, arm, (rnd()-.5)*.5*Math.exp(-R*.6)+(rnd()-.5)*.12);
+  seed.push(rnd(),rnd(),rnd(),rnd());
+}
+
+const ROT = `mat3 basis(vec3 n){vec3 a=abs(n.y)<.95?vec3(0,1,0):vec3(1,0,0);vec3 t=normalize(cross(a,n));return mat3(t,n,cross(t,n));}
+uniform mat4 P;uniform mat3 V;uniform vec3 eye;uniform vec2 shift;uniform float t,beat,burst,spin;
+vec3 place(vec3 h,vec3 n,vec3 s,vec4 q,out float b){
+  b=clamp(burst*1.7-q.x*.45-(1.-(h.y+1.)*.5)*.25,0.,1.);b=b*b*(3.-2.*b);
+  vec3 a=h*(1.+beat*(.055+.03*q.y));
+  float g=s.y+spin/(.8+s.x*.2);
+  vec3 c=vec3(cos(g)*s.x,s.z,sin(g)*s.x);
+  vec3 m=mix(a,c,b);
+  return m+n*sin(b*3.14159)*(.5+.9*q.z)+vec3(0,sin(b*3.14159)*.35*q.w,0);
+}
+vec4 project(vec3 w){vec3 e=V*w-vec3(0,0,eye.z);vec4 o=P*vec4(e,1);o.xy+=shift*o.w;return o;}`;
+
+const flower = prog(`layout(location=0)in vec3 a;layout(location=1)in vec3 an;layout(location=2)in vec2 uv;
+layout(location=3)in vec3 h;layout(location=4)in vec3 n;layout(location=5)in vec3 s;layout(location=6)in vec4 q;
+${ROT}
+out vec3 vn,ve;out vec2 vu;out vec4 vq;out float vb,vd;
+void main(){float b;vec3 c=place(h,n,s,q,b);
+ vec3 up=normalize(mix(n,normalize(vec3(q.x-.5,1.1,q.y-.5)),b)+.35*(q.xyz-.5));
+ float r=q.w*6.283+b*4.*(q.x-.5)+t*.0,cr=cos(r),sr=sin(r);
+ mat3 B=basis(up)*mat3(cr,0,-sr,0,1,0,sr,0,cr);
+ float z=(.052+.036*q.z)*(1.+.25*beat)*mix(1.,.56,b);
+ vec3 l=a;l.y*=mix(1.,.45,beat*.6);
+ vec3 w=c+B*l*z;gl_Position=project(w);
+ vn=V*(B*an);ve=V*w-vec3(0,0,eye.z);vu=uv;vq=q;vb=b;vd=h.y;}`,
+`in vec3 vn,ve;in vec2 vu;in vec4 vq;in float vb,vd;uniform vec3 eye;uniform vec3 rose,blush,gold;uniform float beat;out vec4 o;
+void main(){vec3 n=normalize(vn),e=normalize(-ve);if(dot(n,e)<0.)n=-n;
+ vec3 L=normalize(vec3(-.45,.75,.6));float d=max(dot(n,L),0.),rim=pow(1.-max(dot(n,e),0.),2.5);
+ vec3 c=mix(rose,blush,smoothstep(.45,1.,vq.y+.25*vd));c=mix(c,vec3(1.,.93,.9),step(.955,vq.z)*.9);
+ c=mix(c*vec3(.62,.3,.42),c,smoothstep(.05,.75,vu.y));
+ c=mix(c,gold*1.15,smoothstep(.24,.05,vu.y));
+ float vein=.9+.1*cos(vu.x*22.);
+ vec3 k=c*vein*(.13+.86*d)+c*rim*.35+mix(c,vec3(1),.35)*pow(vu.y,7.)*.28;
+ k+=gold*smoothstep(.2,.0,vu.y)*(.35+.6*beat)+c*vb*.22;
+ float fog=exp(-max(0.,length(ve)-eye.z+.4)*.38);
+ o=vec4(k*fog,1);}`);
+
+const dot = prog(`layout(location=3)in vec3 h;layout(location=4)in vec3 n;layout(location=5)in vec3 s;layout(location=6)in vec4 q;
+${ROT} uniform float px,T,dust;out float al;out vec3 co;uniform vec3 gold,blush;
+void main(){float b=0.;vec3 w;float w0=6.28318/T;
+ if(dust>.5){w=(q.xyz-.5)*vec3(7.,6.,6.)+.25*vec3(sin(t*w0*(1.+floor(q.w*3.))+q.x*40.),cos(t*w0*(1.+floor(q.x*3.))+q.y*40.),sin(t*w0+q.z*40.));
+  al=.25+.35*sin(t*w0*(2.+floor(q.y*5.))+q.z*50.);co=q.w>.6?blush:gold;}
+ else{w=place(h,n,s,q,b)+n*.045*(1.-b)+vec3(0,.03,0)*b;al=mix(.16+.3*beat,.75,b);co=gold;}
+ gl_Position=project(w);float dd=gl_Position.w;gl_PointSize=clamp(px*(dust>.5?.012+.02*q.y*q.y:.018+.018*b)/dd,1.,60.);al*=smoothstep(.2,1.2,dd);}`,
+`in float al;in vec3 co;out vec4 o;void main(){float r=length(gl_PointCoord-.5)*2.;float a=exp(-r*r*5.)*step(r,1.);o=vec4(co*a*max(al,0.),1);}`);
+
+const QUAD = `out vec2 v;void main(){v=vec2(gl_VertexID&1,gl_VertexID>>1)*2.;gl_Position=vec4(v*2.-1.,0,1);}`;
+const sky0 = prog(QUAD,`in vec2 v;uniform vec2 shift;uniform float asp,beat,burst;out vec4 o;
+void main(){vec2 p=(v*2.-1.-shift);p.x*=max(asp,.0);p/=min(1.,max(asp,.62));float r=length(p);
+ vec3 c=mix(vec3(.012,.10,.115),vec3(.005,.035,.045),smoothstep(0.,1.5,r));
+ c+=vec3(.42,.10,.15)*exp(-r*r*2.6)*(.5+.5*beat)*(1.-burst*.4);
+ c+=vec3(1.,.62,.25)*exp(-r*r*9.)*burst*.35;o=vec4(c,1);}`);
+const blur = prog(QUAD,`in vec2 v;uniform sampler2D s;uniform vec2 d;uniform float cut;out vec4 o;
+void main(){vec3 c=vec3(0);float w=0.;for(int i=-6;i<=6;i++){float g=exp(-float(i*i)*.07);c+=g*max(texture(s,v+d*float(i)).rgb-cut,0.);w+=g;}o=vec4(c/w*(1.+cut),1);}`);
+const mixp = prog(QUAD,`in vec2 v;uniform sampler2D a,b,c;uniform float k;out vec4 o;
+float h(vec2 p){return fract(sin(dot(p,vec2(12.98,78.23)))*43758.5);}
+void main(){vec3 x=texture(a,v).rgb+texture(b,v).rgb*k+texture(c,v).rgb*k*1.1;
+ x=1.-exp(-x*1.5);x=mix(vec3(dot(x,vec3(.3,.6,.1))),x,1.14);
+ x*=1.-.35*pow(length(v-.5)*1.3,3.);x+=(h(gl_FragCoord.xy)-.5)/200.;o=vec4(x,1);}`);
+
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+attr(0,mesh,3,0); attr(1,nor,3,0); attr(2,along,2,0); attr(3,home,3,1); attr(4,face,3,1); attr(5,sky,3,1); attr(6,seed,4,1);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
+const pts = gl.createVertexArray(); gl.bindVertexArray(pts);
+attr(3,home,3,0); attr(4,face,3,0); attr(5,sky,3,0); attr(6,seed,4,0);
+const none = gl.createVertexArray();
+
+/* ---------- render targets ---------- */
+let W=0,H=0,ms,full,q1,q2,q3,q4;
+const tex = (w,h) => { const x=gl.createTexture(),f=gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D,x);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  for (const [a,b] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,a,b);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,x,0); return {x,f,w,h}; };
+const drop = o => { if(o){gl.deleteFramebuffer(o.f); if(o.x)gl.deleteTexture(o.x); (o.r||[]).forEach(r=>gl.deleteRenderbuffer(r));} };
+function size(){
+  const d = Math.min(devicePixelRatio||1,2), w = Math.max(2,Math.round(innerWidth*d)), h = Math.max(2,Math.round(innerHeight*d));
+  if (w===W&&h===H) return; W=cv.width=w; H=cv.height=h;
+  [ms,full,q1,q2,q3,q4].forEach(drop);
+  const f = gl.createFramebuffer(), r = [gl.createRenderbuffer(),gl.createRenderbuffer()], n = Math.min(4,gl.getParameter(gl.MAX_SAMPLES));
+  gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  [[gl.RGBA8,gl.COLOR_ATTACHMENT0],[gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT]].forEach(([k,a],i)=>{ gl.bindRenderbuffer(gl.RENDERBUFFER,r[i]); gl.renderbufferStorageMultisample(gl.RENDERBUFFER,n,k,W,H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER,a,gl.RENDERBUFFER,r[i]); });
+  ms={f,r}; full=tex(W,H); q1=tex(W>>2,H>>2); q2=tex(W>>2,H>>2); q3=tex(W>>4,H>>4); q4=tex(W>>4,H>>4);
+}
+
+/* ---------- interaction ---------- */
+let yaw=0,pitch=0,vy=0,drag=null,poke=0,moved=0;
+cv.onpointerdown = e => { drag=[e.clientX,e.clientY]; moved=0; cv.setPointerCapture(e.pointerId); };
+cv.onpointermove = e => { if(!drag) return; const dx=e.clientX-drag[0], dy=e.clientY-drag[1]; moved+=Math.abs(dx)+Math.abs(dy); vy=dx*.006; yaw+=vy; pitch=Math.max(-.9,Math.min(.9,pitch+dy*.005)); drag=[e.clientX,e.clientY]; };
+cv.onpointerup = cv.onpointercancel = () => { if(drag&&moved<8) poke=1; drag=null; };
+
+/* ---------- one frame at time t ---------- */
+const pulse = x => { x=((x%1)+1)%1; return Math.exp(-Math.pow((x-.12)/.065,2)); };
+function pass(p,to,src,set){ gl.bindFramebuffer(gl.FRAMEBUFFER,to?to.f:null); gl.viewport(0,0,to?to.w:W,to?to.h:H); gl.useProgram(p.p);
+  src.forEach(([n,s],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,s.x);gl.uniform1i(p.u[n],i);}); set(p.u); gl.drawArrays(gl.TRIANGLES,0,3); }
+function frame(t){
+  size(); t = t%T; const f=t/T, asp=W/H, wide=asp>=1;
+  const burst = smooth(.36,.52,f)-smooth(.74,.92,f), beat = Math.min(1.3,(pulse(t)+.6*pulse(t-.24))*(1-burst*.75)+poke);
+  const spin = (f-.3)*4.5, view = smooth(.36,.6,f)-smooth(.72,.92,f);
+  const Y = Math.sin(f*6.28318)*.62 + yaw, X = .06 + view*.92 + pitch;
+  const cy=Math.cos(Y),sy=Math.sin(Y),cx=Math.cos(X),sx=Math.sin(X);
+  const V = [cy,sx*sy,-cx*sy, 0,cx,sx, sy,-sx*cy,cx*cy];
+  const dist = Math.max(4.7,(wide?6.1:3.75)/asp)*(1-view*.12)-.12*Math.sin(f*12.566);
+  const g = 1/Math.tan(.36), n=.1, r=40, P=[g/asp,0,0,0, 0,g,0,0, 0,0,(r+n)/(n-r),-1, 0,0,2*r*n/(n-r),0];
+  const shift = wide?[-.36,0]:[0,.31];
+  const common = u => { gl.uniformMatrix4fv(u.P,false,P); gl.uniformMatrix3fv(u.V,false,V); gl.uniform3f(u.eye,0,0,dist); gl.uniform2f(u.shift,...shift);
+    gl.uniform1f(u.t,t); gl.uniform1f(u.beat,beat); gl.uniform1f(u.burst,burst); gl.uniform1f(u.spin,spin);
+    gl.uniform3f(u.rose,...CONFIG.rose); gl.uniform3f(u.blush,...CONFIG.blush); gl.uniform3f(u.gold,...CONFIG.gold); };
+  gl.bindFramebuffer(gl.FRAMEBUFFER,ms.f); gl.viewport(0,0,W,H); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(none); gl.useProgram(sky0.p); gl.uniform2f(sky0.u.shift,...shift); gl.uniform1f(sky0.u.asp,asp); gl.uniform1f(sky0.u.beat,beat); gl.uniform1f(sky0.u.burst,burst); gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.enable(gl.DEPTH_TEST); gl.useProgram(flower.p); common(flower.u); gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES,idx.length,gl.UNSIGNED_SHORT,0,N);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.depthMask(false); gl.useProgram(dot.p); common(dot.u); gl.uniform1f(dot.u.px,H*g); gl.uniform1f(dot.u.T,T); gl.bindVertexArray(pts);
+  gl.uniform1f(dot.u.dust,0); gl.drawArrays(gl.POINTS,0,N); gl.uniform1f(dot.u.dust,1); gl.drawArrays(gl.POINTS,0,Math.min(420,N));
+  gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,ms.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,full.f); gl.blitFramebuffer(0,0,W,H,0,0,W,H,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+  gl.bindVertexArray(none);
+  const B=(to,src,x,y,c)=>pass(blur,to,[["s",src]],u=>{gl.uniform2f(u.d,x,y);gl.uniform1f(u.cut,c);});
+  B(q1,full,1.3/q1.w,0,.42); B(q2,q1,0,1.3/q1.h,0); B(q3,q2,1.2/q3.w,0,0); B(q4,q3,0,1.2/q3.h,0);
+  pass(mixp,null,[["a",full],["b",q2],["c",q4]],u=>gl.uniform1f(u.k,.6+.3*beat));
+  const roll=$("roll"); roll.style.transform=`translateY(${-(f*roll.offsetHeight/3)}px)`;
+}
+window.seek = frame;              // seek(seconds) draws one exact frame, for making a video
+const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+const t0 = performance.now(); let last=0;
+(function tick(now){
+  if (window.HOLD) return;
+  const dt=Math.min(.05,(now-last)/1000||0); last=now; poke*=Math.exp(-dt*7);
+  if(!drag){yaw+=vy;vy*=.94;yaw*=1-dt*.35;pitch*=1-dt*.35;}
+  frame(still?1.6:Math.max(0,(now-t0)/1000)); requestAnimationFrame(tick);
+})(t0);
+}
+}
+</script>
+</body>
+</html>
